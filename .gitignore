@@ -1,0 +1,36 @@
+# Virtual environment
+myenv/
+venv/
+.venv/
+
+# Environment variables
+.env
+
+# Qdrant local storage
+qdrant_data/
+
+# Uploaded files
+uploads/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.cursor/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Model cache
+*.bin
+*.safetensors

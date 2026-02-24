@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # MultiModel RAG System
 
 A Retrieval-Augmented Generation (RAG) system that can ingest and answer questions from **documents**, **images**, and **videos** — all through a single conversational interface.
@@ -10,7 +9,7 @@ Upload a PDF, a screenshot, or a screen recording, then ask questions about them
 ## Features
 
 - **Document Ingestion** — Upload `.txt`, `.pdf`, `.docx`, `.csv`, `.md`, `.html`, and other formats. Text is extracted, chunked, embedded, and stored for retrieval.
-- **Image Understanding** — Upload images (`.jpg`, `.png`, `.webp`). OCR extracts on-screen text (ideal for diagrams, charts, screenshots), and BLIP generates visual captions.
+- **Image Understanding** — Upload images (`.jpg`, `.png`, `.webp`). LLaVA (multimodal vision model) generates detailed descriptions, and OCR extracts on-screen text (ideal for diagrams, charts, screenshots).
 - **Video Processing** — Upload videos (`.mp4`, `.wav`, `.mp3`). Audio is transcribed via Whisper. For silent screen recordings, keyframes are extracted and OCR reads on-screen text.
 - **Conversational Chat** — Ask follow-up questions in a persistent chat interface. Filter answers by specific source files.
 - **Source Management** — View upload history, select sources to query, and remove sources you no longer need.
@@ -37,8 +36,8 @@ Upload a PDF, a screenshot, or a screen recording, then ask questions about them
    │  Document   │  │   Image    │  │   Video     │
    │  Ingestion  │  │  Ingestion │  │  Ingestion  │
    │             │  │            │  │             │
-   │ unstructured│  │ OCR + BLIP │  │ Whisper +   │
-   │ + chunking  │  │ captioning │  │ OCR frames  │
+   │ unstructured│  │ LLaVA +    │  │ Whisper +   │
+   │ + chunking  │  │ OCR        │  │ OCR frames  │
    └──────┬──────┘  └─────┬──────┘  └──────┬──────┘
           │                │                │
           └────────────────┼────────────────┘
@@ -70,7 +69,7 @@ Upload a PDF, a screenshot, or a screen recording, then ask questions about them
 | **Vector Database** | Qdrant (local file storage, no Docker) |
 | **Embeddings** | BAAI/bge-base-en-v1.5 (768-dim) |
 | **LLM** | Ollama (llama3.2) |
-| **Image Captioning** | BLIP (Salesforce/blip-image-captioning-base) |
+| **Image Understanding** | LLaVA-Next via Ollama (multimodal vision-language model) |
 | **OCR** | Tesseract via pytesseract |
 | **Audio Transcription** | faster-whisper (small model) |
 | **Document Parsing** | unstructured (PDF, DOCX, etc.) |
@@ -89,7 +88,7 @@ MultiModel RAG System/
 │   ├── Ingestion/
 │   │   ├── __init__.py
 │   │   ├── doc_ingest.py          # Document parsing + chunking
-│   │   ├── image_ingest.py        # OCR + BLIP captioning
+│   │   ├── image_ingest.py        # LLaVA vision + OCR
 │   │   └── video_ingest.py        # Whisper transcription + keyframe OCR
 │   ├── embeddings/
 │   │   ├── __init__.py
@@ -114,9 +113,10 @@ MultiModel RAG System/
 ## Prerequisites
 
 - **Python 3.11+**
-- **Ollama** — Install from [ollama.com](https://ollama.com) and pull a model:
+- **Ollama** — Install from [ollama.com](https://ollama.com) and pull the required models:
   ```bash
   ollama pull llama3.2
+  ollama pull llava
   ```
 - **Tesseract OCR** — Required for image/video text extraction:
   ```bash
@@ -162,7 +162,9 @@ MultiModel RAG System/
    QDRANT_COLLECTION_NAME=multimodel_rag
    EMBEDDING_MODEL=BAAI/bge-base-en-v1.5
    OLLAMA_HOST=http://localhost:11434/api/generate
+   OLLAMA_CHAT_URL=http://localhost:11434/api/chat
    OLLAMA_MODEL=llama3.2
+   VISION_MODEL=llava
    WHISPER_MODEL=small
    UPLOAD_DIR=uploads
    ```
@@ -178,7 +180,7 @@ You need **two terminals**:
 source myenv/bin/activate
 uvicorn app.main:app --reload
 ```
-The API starts at `http://localhost:8000`. First run downloads embedding and captioning models (~1.5GB total).
+The API starts at `http://localhost:8000`. First run downloads the embedding model (~400MB).
 
 **Terminal 2 — Streamlit Frontend**
 ```bash
@@ -211,7 +213,7 @@ Make sure **Ollama is running** in the background (`ollama serve` or the Ollama 
 
 1. **Documents** — Parsed using `unstructured` (supports PDF, DOCX, TXT, etc.), split into 1000-char chunks with 200-char overlap, each chunk embedded and stored in Qdrant.
 
-2. **Images** — Tesseract OCR extracts any text in the image. If significant text is found (diagrams, charts, screenshots), it becomes the primary content. BLIP generates a visual caption as supplementary context. The combined description is embedded and stored.
+2. **Images** — LLaVA (a multimodal vision-language model running via Ollama) analyzes the image and generates a detailed description including objects, layout, text, and meaning. Tesseract OCR supplements this by extracting exact text from diagrams, charts, and screenshots. The combined analysis is embedded and stored.
 
 3. **Videos** — If the video has audio, Whisper transcribes the speech. Additionally, keyframes are extracted every 5 seconds and OCR reads on-screen text. Both audio transcript and screen text are combined, chunked, and stored. This handles both narrated videos and silent screen recordings.
 
@@ -232,8 +234,10 @@ Make sure **Ollama is running** in the background (`ollama serve` or the Ollama 
 | `QDRANT_PATH` | `./qdrant_data` | Local path for Qdrant storage |
 | `QDRANT_COLLECTION_NAME` | `multimodel_rag` | Qdrant collection name |
 | `EMBEDDING_MODEL` | `BAAI/bge-base-en-v1.5` | Sentence transformer model |
-| `OLLAMA_HOST` | `http://localhost:11434/api/generate` | Ollama API URL |
-| `OLLAMA_MODEL` | `llama3.2` | Ollama model name |
+| `OLLAMA_HOST` | `http://localhost:11434/api/generate` | Ollama generate API URL |
+| `OLLAMA_CHAT_URL` | `http://localhost:11434/api/chat` | Ollama chat API URL (used by LLaVA) |
+| `OLLAMA_MODEL` | `llama3.2` | Ollama text model name |
+| `VISION_MODEL` | `llava` | Ollama vision model for image analysis |
 | `WHISPER_MODEL` | `small` | Whisper model size (`tiny`, `base`, `small`, `medium`, `large`) |
 | `UPLOAD_DIR` | `uploads` | Directory for uploaded files |
 
@@ -254,6 +258,3 @@ Make sure **Ollama is running** in the background (`ollama serve` or the Ollama 
 ## License
 
 This project is for educational and personal use.
-=======
-# RAG_Multimodel
->>>>>>> 74b034023044f2833d9d4115c8719cd893a1fb24

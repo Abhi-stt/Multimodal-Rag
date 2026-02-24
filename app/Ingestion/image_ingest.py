@@ -1,52 +1,30 @@
 import uuid
+import base64
+import io
+import logging
+import requests
 import pytesseract
 from PIL import Image
-from transformers import (
-    BlipProcessor,
-    BlipForConditionalGeneration,
-    BlipForQuestionAnswering,
-)
 from app.embeddings.text_embedding import embed_text
 from app.vectorstore.qdrant_client import add_point
+from app.config import OLLAMA_CHAT_URL, VISION_MODEL
 
-# Captioning model
-cap_processor = BlipProcessor.from_pretrained("Salesforce/blip-image-captioning-base")
-cap_model = BlipForConditionalGeneration.from_pretrained("Salesforce/blip-image-captioning-base")
+logger = logging.getLogger(__name__)
 
-# VQA model
-vqa_processor = BlipProcessor.from_pretrained("Salesforce/blip-vqa-base")
-vqa_model = BlipForQuestionAnswering.from_pretrained("Salesforce/blip-vqa-base")
-
-CAPTION_PROMPTS = [
-    "a photograph of",
-    "this image contains",
-    "the main subject is",
-    "this is a detailed image of",
-    "the scene shows",
-]
-
-VQA_QUESTIONS = [
-    "What is in this image?",
-    "What are the main objects in this image?",
-    "What colors are visible?",
-    "What is happening in this image?",
-    "What type of image is this?",
-]
+MAX_IMAGE_DIMENSION = 1024
 
 
-def _generate_caption(image, text=None):
-    if text:
-        inputs = cap_processor(image, text=text, return_tensors="pt")
-    else:
-        inputs = cap_processor(image, return_tensors="pt")
-    out = cap_model.generate(**inputs, max_new_tokens=80, num_beams=5, early_stopping=True)
-    return cap_processor.decode(out[0], skip_special_tokens=True)
+def _prepare_image_base64(image_path: str) -> str:
+    """Load image, resize if too large, return base64 PNG."""
+    img = Image.open(image_path).convert("RGB")
 
+    if max(img.size) > MAX_IMAGE_DIMENSION:
+        img.thumbnail((MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION), Image.LANCZOS)
+        logger.info(f"Resized image to {img.size} for LLaVA processing")
 
-def _answer_question(image, question):
-    inputs = vqa_processor(image, question, return_tensors="pt")
-    out = vqa_model.generate(**inputs, max_new_tokens=50)
-    return vqa_processor.decode(out[0], skip_special_tokens=True)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("utf-8")
 
 
 def _extract_text_ocr(image_path: str) -> str:
@@ -56,45 +34,53 @@ def _extract_text_ocr(image_path: str) -> str:
     return " ".join(text.split()).strip()
 
 
-def ingest_image(image_path: str):
-    """Generate a rich description using OCR + captioning + VQA, then store in Qdrant."""
-    raw_image = Image.open(image_path).convert("RGB")
+def _describe_with_llava(image_path: str, prompt: str) -> str:
+    """Send image to LLaVA via Ollama and get a description."""
+    img_b64 = _prepare_image_base64(image_path)
 
-    # 1. OCR - Extract text from image (critical for diagrams, charts, screenshots)
+    response = requests.post(
+        OLLAMA_CHAT_URL,
+        json={
+            "model": VISION_MODEL,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": prompt,
+                    "images": [img_b64],
+                }
+            ],
+            "stream": False,
+        },
+        timeout=180,
+    )
+
+    if response.status_code != 200:
+        error_detail = response.text[:500]
+        logger.error(f"LLaVA returned {response.status_code}: {error_detail}")
+        response.raise_for_status()
+
+    return response.json()["message"]["content"]
+
+
+def ingest_image(image_path: str):
+    """Analyze image using LLaVA + OCR, embed, and store in Qdrant."""
+
+    llava_description = _describe_with_llava(
+        image_path,
+        "Describe this image in detail. Include: what type of image it is "
+        "(photo, diagram, chart, screenshot, etc.), all visible objects, "
+        "any text you can read, the layout and structure, colors, and "
+        "what the image is trying to convey. Be thorough and specific.",
+    )
+
     ocr_text = _extract_text_ocr(image_path)
 
-    # 2. General caption
-    general_caption = _generate_caption(raw_image)
-
-    # 3. Conditional captions
-    conditional_captions = set()
-    for prompt in CAPTION_PROMPTS:
-        cap = _generate_caption(raw_image, text=prompt)
-        if cap:
-            conditional_captions.add(cap)
-
-    # 4. VQA answers
-    vqa_answers = []
-    for question in VQA_QUESTIONS:
-        answer = _answer_question(raw_image, question)
-        if answer and answer.strip():
-            vqa_answers.append(f"Q: {question} A: {answer}")
-
-    # Build rich description
-    parts = []
+    parts = [f"Image analysis: {llava_description}"]
 
     if ocr_text:
-        parts.append(f"Text found in image: {ocr_text}")
+        parts.append(f"Extracted text (OCR): {ocr_text}")
 
-    parts.append(f"Image description: {general_caption}.")
-
-    if conditional_captions:
-        parts.append("Additional details: " + ". ".join(conditional_captions) + ".")
-
-    if vqa_answers:
-        parts.append("Visual analysis: " + " | ".join(vqa_answers))
-
-    full_description = "\n".join(parts)
+    full_description = "\n\n".join(parts)
 
     vector = embed_text(full_description)
 

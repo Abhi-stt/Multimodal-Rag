@@ -1,8 +1,11 @@
-import uuid
 import os
+import uuid
+
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+from app.chunking import get_text_splitter_params
 from app.embeddings.text_embedding import embed_text
-from app.vectorstore.qdrant_client import add_point
+from app.vectorstore import add_point
 
 
 def extract_text_from_file(file_path: str) -> str:
@@ -25,7 +28,8 @@ def ingest_documents(file_path: str, source: str):
     if not text.strip():
         raise ValueError("No text could be extracted from the document.")
 
-    splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)
+    cs, ov = get_text_splitter_params()
+    splitter = RecursiveCharacterTextSplitter(chunk_size=cs, chunk_overlap=ov)
     chunks = splitter.split_text(text)
 
     for chunk in chunks:

@@ -34,3 +34,13 @@ Thumbs.db
 # Model cache
 *.bin
 *.safetensors
+
+# ONNX / FAISS fast path artifacts
+artifacts/
+faiss_data/
+reports/
+benchmark_corpora/corpus_*.jsonl
+
+# Readme
+README.md
+TECHNICAL_README.md

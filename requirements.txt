@@ -11,8 +11,13 @@ python-dotenv
 requests
 streamlit
 pytesseract
-unstructured
+unstructured[pdf]
 ffmpeg-python
 langchain-text-splitters
 langchain
 langchain-community
+onnxruntime>=1.17.0
+faiss-cpu>=1.8.0
+onnx>=1.15.0
+pandas>=2.0.0
+optimum[onnxruntime]>=1.17.0

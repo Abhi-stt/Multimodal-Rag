@@ -6,7 +6,7 @@ import requests
 import pytesseract
 from PIL import Image
 from app.embeddings.text_embedding import embed_text
-from app.vectorstore.qdrant_client import add_point
+from app.vectorstore import add_point
 from app.config import OLLAMA_CHAT_URL, VISION_MODEL
 
 logger = logging.getLogger(__name__)

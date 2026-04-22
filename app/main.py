@@ -2,16 +2,17 @@ import logging
 import shutil
 import os
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.config import UPLOAD_DIR
-from app.vectorstore.qdrant_client import create_collection
+from app.vectorstore import ensure_vector_store
 from app.Ingestion.doc_ingest import ingest_documents
 from app.Ingestion.image_ingest import ingest_image
 from app.Ingestion.video_ingest import ingest_video
 from app.retrieval.retriever import retrieve, get_all_sources, delete_source
+from app.benchmarks.upload_reports import run_reports_after_upload
 
 from app.llm.generator import generate_answer
 
@@ -34,10 +35,10 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 @app.on_event("startup")
 async def startup_event():
     try:
-        create_collection()
-        logger.info("Qdrant collection ready.")
+        ensure_vector_store()
+        logger.info("Vector store ready.")
     except Exception as e:
-        logger.error(f"Failed to connect to Qdrant: {e}")
+        logger.error(f"Failed to init vector store: {e}")
 
 
 class AskRequest(BaseModel):
@@ -76,12 +77,13 @@ async def remove_source(request: DeleteRequest):
 
 
 @app.post("/upload/document")
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     try:
         path = os.path.join(UPLOAD_DIR, file.filename)
         with open(path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
         chunks = ingest_documents(path, file.filename)
+        background_tasks.add_task(run_reports_after_upload)
         return {"status": "Document uploaded successfully", "chunks": chunks}
     except Exception as e:
         logger.error(f"Document upload failed: {e}")
@@ -89,12 +91,13 @@ async def upload_document(file: UploadFile = File(...)):
 
 
 @app.post("/upload/image")
-async def upload_image(file: UploadFile = File(...)):
+async def upload_image(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     try:
         path = os.path.join(UPLOAD_DIR, file.filename)
         with open(path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
         caption = ingest_image(path)
+        background_tasks.add_task(run_reports_after_upload)
         return {"status": "Image uploaded successfully", "caption": caption}
     except Exception as e:
         logger.error(f"Image upload failed: {e}")
@@ -102,12 +105,13 @@ async def upload_image(file: UploadFile = File(...)):
 
 
 @app.post("/upload/video")
-async def upload_video(file: UploadFile = File(...)):
+async def upload_video(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     try:
         path = os.path.join(UPLOAD_DIR, file.filename)
         with open(path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
         transcript = ingest_video(path)
+        background_tasks.add_task(run_reports_after_upload)
         return {"status": "Video uploaded successfully", "transcript_length": len(transcript)}
     except Exception as e:
         logger.error(f"Video upload failed: {e}")

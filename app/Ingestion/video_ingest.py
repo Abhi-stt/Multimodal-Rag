@@ -7,8 +7,9 @@ import pytesseract
 from PIL import Image
 from faster_whisper import WhisperModel
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from app.chunking import get_text_splitter_params
 from app.embeddings.text_embedding import embed_text
-from app.vectorstore.qdrant_client import add_point
+from app.vectorstore import add_point
 from app.config import WHISPER_MODEL
 
 model = WhisperModel(WHISPER_MODEL, compute_type="int8")
@@ -119,7 +120,8 @@ def ingest_video(video_path: str):
         raise ValueError("No content could be extracted from the video (no audio and no readable text on screen).")
 
     # 4. Chunk and store
-    splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)
+    cs, ov = get_text_splitter_params()
+    splitter = RecursiveCharacterTextSplitter(chunk_size=cs, chunk_overlap=ov)
     chunks = splitter.split_text(full_content)
 
     for i, chunk in enumerate(chunks):

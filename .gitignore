@@ -40,7 +40,3 @@ artifacts/
 faiss_data/
 reports/
 benchmark_corpora/corpus_*.jsonl
-
-# Readme
-README.md
-TECHNICAL_README.md
